@@ -1,0 +1,172 @@
+# Smart Energy Grid Load Distribution Optimization (Nepal)
+
+# ─── INPUT DATA ───────────────────────────────────────────────────────────────
+
+demand_table = {
+    6:  {'A': 20, 'B': 15, 'C': 25},
+    7:  {'A': 22, 'B': 16, 'C': 28},
+    8:  {'A': 25, 'B': 18, 'C': 30},
+    9:  {'A': 28, 'B': 20, 'C': 35},
+    10: {'A': 30, 'B': 22, 'C': 38},
+    11: {'A': 32, 'B': 24, 'C': 40},
+    12: {'A': 35, 'B': 25, 'C': 42},
+    13: {'A': 33, 'B': 23, 'C': 40},
+    14: {'A': 30, 'B': 21, 'C': 38},
+    15: {'A': 28, 'B': 20, 'C': 35},
+    16: {'A': 26, 'B': 18, 'C': 32},
+    17: {'A': 30, 'B': 22, 'C': 40},
+    18: {'A': 35, 'B': 25, 'C': 45},
+    19: {'A': 38, 'B': 28, 'C': 48},
+    20: {'A': 36, 'B': 26, 'C': 45},
+    21: {'A': 32, 'B': 24, 'C': 42},
+    22: {'A': 28, 'B': 20, 'C': 38},
+    23: {'A': 22, 'B': 16, 'C': 30},
+}
+
+sources = [
+    {'id': 'S1', 'type': 'Solar',  'capacity': 50, 'start': 6,  'end': 18, 'cost': 1.0},
+    {'id': 'S2', 'type': 'Hydro',  'capacity': 40, 'start': 0,  'end': 24, 'cost': 1.5},
+    {'id': 'S3', 'type': 'Diesel', 'capacity': 60, 'start': 17, 'end': 23, 'cost': 3.0},
+]
+
+def is_available(source, hour):
+    return source['start'] <= hour < source['end']
+
+# ─── GREEDY ALLOCATION ────────────────────────────────────────────────────────
+
+def greedy_allocate(hour, districts):
+    remaining = dict(districts)
+    allocation = {s['id']: 0 for s in sources}
+    available_cap = {}
+
+    sorted_sources = sorted(
+        [s for s in sources if is_available(s, hour)],
+        key=lambda s: s['cost']
+    )
+
+    for source in sorted_sources:
+        cap = source['capacity']
+        for district in ['A', 'B', 'C']:
+            if remaining[district] > 0 and cap > 0:
+                give = min(remaining[district], cap)
+                allocation[source['id']] += give
+                remaining[district] -= give
+                cap -= give
+
+    return allocation, remaining
+
+# ─── CHECK ±10% SATISFACTION ──────────────────────────────────────────────────
+
+def check_satisfaction(supplied, demanded):
+    if demanded == 0:
+        return 100.0
+    pct = (supplied / demanded) * 100
+    satisfied = 90 <= pct <= 110
+    return round(pct, 1), satisfied
+
+# ─── MAIN EXECUTION ───────────────────────────────────────────────────────────
+
+print("=" * 90)
+print("       SMART ENERGY GRID LOAD DISTRIBUTION RESULTS — NEPAL")
+print("=" * 90)
+
+total_cost = 0
+total_solar_used = 0
+total_hydro_used = 0
+total_diesel_used = 0
+total_energy_used = 0
+diesel_hours = []
+
+print(f"\n{'Hour':<6} {'Dist':<6} {'Solar':>7} {'Hydro':>7} {'Diesel':>8} {'Total':>7} {'Demand':>8} {'% Met':>7} {'Status':>10}")
+print("-" * 90)
+
+for hour in sorted(demand_table.keys()):
+    districts = demand_table[hour]
+    allocation, remaining = greedy_allocate(hour, districts)
+
+    s1 = allocation['S1']
+    s2 = allocation['S2']
+    s3 = allocation['S3']
+
+    # Distribute per district for display
+    remaining_display = dict(districts)
+    district_alloc = {'A': {'S1':0,'S2':0,'S3':0},
+                      'B': {'S1':0,'S2':0,'S3':0},
+                      'C': {'S1':0,'S2':0,'S3':0}}
+
+    sorted_src = sorted(
+        [s for s in sources if is_available(s, hour)],
+        key=lambda s: s['cost']
+    )
+    caps = {s['id']: s['capacity'] for s in sources}
+
+    for source in sorted_src:
+        sid = source['id']
+        cap = caps[sid]
+        for d in ['A', 'B', 'C']:
+            if remaining_display[d] > 0 and cap > 0:
+                give = min(remaining_display[d], cap)
+                district_alloc[d][sid] += give
+                remaining_display[d] -= give
+                cap -= give
+
+    hour_cost = s1 * 1.0 + s2 * 1.5 + s3 * 3.0
+    total_cost += hour_cost
+    total_solar_used += s1
+    total_hydro_used += s2
+    total_diesel_used += s3
+
+    if s3 > 0:
+        diesel_hours.append(hour)
+
+    for i, d in enumerate(['A', 'B', 'C']):
+        da = district_alloc[d]
+        supplied = da['S1'] + da['S2'] + da['S3']
+        demanded = districts[d]
+        total_energy_used += supplied
+        pct, ok = check_satisfaction(supplied, demanded)
+        status = "OK" if ok else "UNMET"
+        prefix = f"{hour:<6}" if i == 0 else f"{'':6}"
+        print(f"{prefix} {d:<6} {da['S1']:>7} {da['S2']:>7} {da['S3']:>8} {supplied:>7} {demanded:>8} {pct:>6}% {status:>10}")
+
+    print(f"{'':6} {'---':<6} {'---':>7} {'---':>7} {'---':>8} {s1+s2+s3:>7} {sum(districts.values()):>8}   Cost: Rs.{hour_cost:.1f}")
+    print()
+
+# ─── SUMMARY ──────────────────────────────────────────────────────────────────
+
+renewable_used = total_solar_used + total_hydro_used
+pct_renewable = (renewable_used / total_energy_used * 100) if total_energy_used > 0 else 0
+
+print("=" * 90)
+print("                          COST AND RESOURCE ANALYSIS")
+print("=" * 90)
+print(f"\n  Total Energy Distributed     : {total_energy_used} kWh")
+print(f"  Total Solar Used             : {total_solar_used} kWh  (Rs. {total_solar_used * 1.0:.1f})")
+print(f"  Total Hydro Used             : {total_hydro_used} kWh  (Rs. {total_hydro_used * 1.5:.1f})")
+print(f"  Total Diesel Used            : {total_diesel_used} kWh  (Rs. {total_diesel_used * 3.0:.1f})")
+print(f"\n  Total Cost of Distribution   : Rs. {total_cost:.1f}")
+print(f"  % Energy from Renewables     : {pct_renewable:.1f}%")
+print(f"\n  Hours Diesel Was Used        : {diesel_hours if diesel_hours else 'None'}")
+print(f"\n  Reason for Diesel Usage      : Solar unavailable after 18:00. Evening demand")
+print(f"                                 exceeds Hydro capacity (40 kWh), so Diesel")
+print(f"                                 activates to cover the shortfall.")
+print("\n" + "=" * 90)
+print("                          ALGORITHM EFFICIENCY NOTES")
+print("=" * 90)
+print("""
+  Greedy Strategy  : Sorts sources by cost each hour → O(S log S + S×D) per hour
+                     Always picks cheapest available source first (Solar → Hydro → Diesel)
+                     Fast, simple, works well when cost ordering is consistent.
+
+  Trade-off        : Greedy is locally optimal per hour but does not consider
+                     future hours. E.g., it may exhaust Hydro early when Diesel
+                     would have been sufficient, leaving less buffer later.
+
+  DP Enhancement   : DP would check all combinations of source allocations to
+                     guarantee minimum cost per hour, at O(S × C²) complexity.
+                     For this problem size, Greedy already achieves optimal results
+                     since source costs are strictly ordered and non-overlapping.
+
+  ±10% Tolerance   : Allows flexibility when total source capacity is insufficient
+                     to meet exact demand, preventing system failure.
+""")
